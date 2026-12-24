@@ -130,7 +130,7 @@ export async function signUpAction(input: {
           email: cleanEmail,
           password: input.password,
           options: {
-            emailRedirectTo: origin ? `${origin}/auth/callback?next=/profile` : undefined,
+            emailRedirectTo: origin ? `${origin}/auth/callback?next=/` : undefined,
             data: {
               full_name: cleanName,
               role: 'customer',
@@ -212,18 +212,9 @@ export async function signInAction(input: {
       return { success: false, error: 'Please enter both email and password.' };
     }
 
-    // Built-in Demo Admin shortcut
-    if (
-      (cleanEmail === 'admin@zelda.com' || cleanEmail === 'admin@zakiabeautysalon.com') &&
-      (password === 'admin123' || password === 'admin')
-    ) {
-      await loginDemoAdmin();
-      return { success: true, isAdmin: true, message: 'Signed in successfully! Redirecting...' };
-    }
-
     const health = await getSupabaseHealthDetail();
 
-    // Try live Supabase Auth first when available
+    // Try live Supabase Auth first when available (including real Super Admin admin@zelda.com)
     if (health.online) {
       try {
         const supabase = await createClient();
@@ -240,9 +231,10 @@ export async function signInAction(input: {
         cookieStore.delete(DEMO_ADMIN_COOKIE);
         cookieStore.delete(LOCAL_USER_COOKIE);
 
+        const isAppSuperAdmin = data?.user?.app_metadata?.role === 'super_admin';
         const resolved = await resolveStaffAccessByEmail(
           data?.user?.email,
-          data?.user?.user_metadata?.role === 'admin'
+          isAppSuperAdmin
         );
 
         return {
@@ -258,7 +250,13 @@ export async function signInAction(input: {
       }
     }
 
-    // Local / Offline mode fallback
+    // Local / Offline mode fallback: Super Admin credentials
+    if (cleanEmail === PRIMARY_OWNER_EMAIL && password === 'admin123') {
+      await loginDemoAdmin();
+      return { success: true, isAdmin: true, message: 'Signed in successfully! Redirecting...' };
+    }
+
+    // Local / Offline mode fallback: local registered accounts
     const auth = await authenticateLocalUser(cleanEmail, password);
     if (auth.error || !auth.user) {
       if (health.reason === 'invalid_key') {
@@ -369,6 +367,59 @@ export async function updateAccountAction(input: {
   };
 }
 
+export async function requestPasswordResetAction(
+  email: string
+): Promise<AuthActionResult> {
+  try {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { success: false, error: 'Please enter a valid email address.' };
+    }
+
+    const health = await getSupabaseHealthDetail();
+    if (!health.online) {
+      return { success: false, error: formatReadOnlyAuthError(health) };
+    }
+
+    const supabase = await createClient();
+    const hdrs = await headers();
+    const proto = hdrs.get('x-forwarded-proto') || 'http';
+    const host = hdrs.get('x-forwarded-host') || hdrs.get('host') || '';
+    const origin = hdrs.get('origin') || (host ? `${proto}://${host}` : '');
+
+    const redirectTo = origin
+      ? `${origin.replace(/\/$/, '')}/auth/callback?next=/reset-password`
+      : undefined;
+
+    const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo,
+    });
+
+    if (resetError) {
+      const msg = resetError.message || 'Unable to send password reset email.';
+      if (resetError.status === 429 || msg.toLowerCase().includes('rate limit')) {
+        return {
+          success: false,
+          error:
+            'Email rate limit reached. Supabase free tier allows a few recovery emails per hour—please wait a few minutes or configure Custom SMTP in Supabase.',
+        };
+      }
+      return { success: false, error: msg };
+    }
+
+    return {
+      success: true,
+      message: "If an account exists for that email, we've sent a password reset link.",
+    };
+  } catch (err) {
+    console.error('requestPasswordResetAction error:', err);
+    return {
+      success: false,
+      error: 'Unable to process your password reset request right now. Please try again.',
+    };
+  }
+}
+
 export async function logoutAdmin() {
   const cookieStore = await cookies();
   cookieStore.delete(DEMO_ADMIN_COOKIE);
@@ -418,7 +469,7 @@ export async function getAuthSessionAction(): Promise<AuthSessionStatus> {
       const sbUser = data?.user;
 
       if (sbUser) {
-        let role = (sbUser.user_metadata?.role as string | undefined) || 'customer';
+        let role = sbUser.app_metadata?.role === 'super_admin' ? 'admin' : 'customer';
         try {
           const { data: profile } = await supabase
             .from('profiles')
@@ -434,7 +485,7 @@ export async function getAuthSessionAction(): Promise<AuthSessionStatus> {
 
         const resolved = await resolveStaffAccessByEmail(
           sbUser.email,
-          role === 'admin'
+          role === 'admin' || sbUser.app_metadata?.role === 'super_admin'
         );
 
         const isAdmin = resolved.isAdmin || isDemoAdmin;

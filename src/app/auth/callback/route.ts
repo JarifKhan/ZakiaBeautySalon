@@ -15,8 +15,10 @@ export async function GET(request: NextRequest) {
     | 'email_change'
     | 'email'
     | null;
-  const nextParam = searchParams.get('next') || '/profile';
-  const safeNext = nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/profile';
+  const nextParam = searchParams.get('next') || (type === 'recovery' ? '/reset-password' : '/');
+  const safeNext = nextParam.startsWith('/') && !nextParam.startsWith('//') ? nextParam : '/';
+
+  let lastErrorMessage = '';
 
   try {
     const supabase = await createClient();
@@ -26,6 +28,7 @@ export async function GET(request: NextRequest) {
       if (!error) {
         return NextResponse.redirect(`${origin}${safeNext}`);
       }
+      lastErrorMessage = error.message || 'Invalid or expired confirmation code.';
     } else if (tokenHash && type) {
       const { error } = await supabase.auth.verifyOtp({
         token_hash: tokenHash,
@@ -34,9 +37,20 @@ export async function GET(request: NextRequest) {
       if (!error) {
         return NextResponse.redirect(`${origin}${safeNext}`);
       }
+      lastErrorMessage = error.message || 'Invalid or expired verification link.';
     }
   } catch (err) {
     console.error('Auth callback error:', err);
+    lastErrorMessage = err instanceof Error ? err.message : 'Authentication callback failed.';
+  }
+
+  if (safeNext === '/reset-password' || type === 'recovery') {
+    const dest = new URL(`${origin}/reset-password`);
+    dest.searchParams.set('error', 'link_expired');
+    if (lastErrorMessage) {
+      dest.searchParams.set('error_description', lastErrorMessage);
+    }
+    return NextResponse.redirect(dest);
   }
 
   return NextResponse.redirect(`${origin}/login?error=auth_callback_failed`);

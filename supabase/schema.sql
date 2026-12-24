@@ -382,3 +382,28 @@ VALUES (
   TRUE
 )
 ON CONFLICT (email) DO NOTHING;
+
+-- Promote admin@zelda.com profile to admin if the auth user already exists
+UPDATE public.profiles
+SET role = 'admin', full_name = COALESCE(full_name, 'Zakia Store Owner')
+WHERE lower(email) = 'admin@zelda.com';
+
+-- 8. EXPLICIT DATA API TABLE GRANTS (Required when Data API auto-grant is disabled)
+-- Row Level Security (RLS) policies above still govern every anon/authenticated row.
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+
+GRANT SELECT ON public.categories, public.products, public.product_variants, public.storefront_content, public.store_settings TO anon;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON
+  public.profiles,
+  public.categories,
+  public.products,
+  public.product_variants,
+  public.orders,
+  public.order_items,
+  public.storefront_content,
+  public.staff_members,
+  public.store_settings
+TO authenticated, service_role;
+
+GRANT EXECUTE ON FUNCTION public.is_admin() TO anon, authenticated, service_role;

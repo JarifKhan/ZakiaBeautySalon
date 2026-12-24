@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { Mail, ArrowLeft, ArrowRight, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
+import { requestPasswordResetAction } from '@/actions/auth';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
 
@@ -30,17 +30,14 @@ export default function ForgotPasswordPage() {
     if (!cleanEmail || loading || cooldown > 0) return;
 
     setError(null);
+    setSubmitted(false);
     setLoading(true);
 
     try {
-      const supabase = createClient();
-      const { error: resetError } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo:
-          typeof window !== 'undefined' ? `${window.location.origin}/reset-password` : undefined,
-      });
+      const result = await requestPasswordResetAction(cleanEmail);
 
-      if (resetError && resetError.status === 429) {
-        setError('Too many requests. Please wait a minute and try again.');
+      if (!result.success) {
+        setError(result.error || 'Unable to send password reset link right now.');
         return;
       }
 

@@ -14,10 +14,8 @@ import {
   ShieldCheck,
   Eye,
   EyeOff,
-  KeyRound,
-  Sparkles,
 } from 'lucide-react';
-import { loginDemoAdmin, signInAction, signUpAction } from '@/actions/auth';
+import { signInAction, signUpAction } from '@/actions/auth';
 import { useAuth } from '@/hooks/useAuth';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
@@ -31,7 +29,6 @@ import { PasswordChecklist } from '@/components/PasswordChecklist';
 function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') || '/';
   const initialTab = searchParams.get('tab') === 'signup' ? 'signup' : 'signin';
   const { isAdmin, isAuthenticated, user, signOut, refresh } = useAuth();
 
@@ -46,25 +43,6 @@ function LoginFormContent() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  const handleQuickDemoLogin = async () => {
-    setLoading(true);
-    setError(null);
-    setSuccessMessage(null);
-    try {
-      await loginDemoAdmin();
-      await refresh();
-      window.dispatchEvent(new Event('zakia_auth_updated'));
-      setSuccessMessage('Signed in as Store Admin! Redirecting...');
-      const target = redirectTo.startsWith('/admin') ? redirectTo : '/admin';
-      router.push(target);
-      router.refresh();
-    } catch {
-      setError('Failed to initialize admin session.');
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,12 +64,10 @@ function LoginFormContent() {
       await refresh();
       window.dispatchEvent(new Event('zakia_auth_updated'));
       setSuccessMessage(result.message || 'Signed in successfully! Redirecting...');
-      const target =
-        result.isAdmin && redirectTo === '/' ? '/admin' : redirectTo || '/';
       setTimeout(() => {
-        router.push(target);
+        router.push('/');
         router.refresh();
-      }, 500);
+      }, 400);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Sign in failed';
       setError(msg);
@@ -134,9 +110,9 @@ function LoginFormContent() {
         window.dispatchEvent(new Event('zakia_auth_updated'));
         setSuccessMessage(result.message || 'Account created and signed in! Redirecting...');
         setTimeout(() => {
-          router.push(redirectTo && redirectTo !== '/' ? redirectTo : '/profile');
+          router.push('/');
           router.refresh();
-        }, 600);
+        }, 400);
         return;
       }
 
@@ -313,46 +289,6 @@ function LoginFormContent() {
                 </>
               )}
             </button>
-
-            {/* Demo Admin Quick Access */}
-            <div className="mt-5 pt-5 border-t border-zinc-200/80">
-              <div className="bg-amber-50/80 border border-amber-200/90 rounded-xl p-3.5 text-xs space-y-2.5">
-                <div className="flex items-center justify-between text-amber-950">
-                  <div className="flex items-center gap-1.5 font-semibold">
-                    <KeyRound className="w-3.5 h-3.5 text-amber-700" />
-                    <span>Store Admin Quick Access</span>
-                  </div>
-                  <span className="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full uppercase tracking-wider">
-                    Demo
-                  </span>
-                </div>
-
-                <div className="bg-white/80 rounded-lg p-2 border border-amber-200/60 font-mono text-[11px] space-y-0.5 text-neutral-800">
-                  <div>
-                    <span className="text-neutral-500 font-sans">Email: </span>
-                    <strong>admin@zelda.com</strong>
-                  </div>
-                  <div>
-                    <span className="text-neutral-500 font-sans">Password: </span>
-                    <strong>admin123</strong>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={handleQuickDemoLogin}
-                  disabled={loading}
-                  className="w-full bg-theme-primary hover:bg-theme-primary-hover disabled:bg-neutral-300 text-white font-semibold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {loading ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="w-3.5 h-3.5" />
-                  )}
-                  <span>One-Click Sign In as Admin</span>
-                </button>
-              </div>
-            </div>
           </form>
         ) : (
           <form onSubmit={handleSignUp} className="space-y-4">

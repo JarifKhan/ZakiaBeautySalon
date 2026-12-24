@@ -1,8 +1,8 @@
 'use client';
 
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Lock,
   ArrowRight,
@@ -11,8 +11,10 @@ import {
   AlertCircle,
   Eye,
   EyeOff,
+  Mail,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { getAuthSessionAction, updateAccountAction } from '@/actions/auth';
 import {
   evaluatePassword,
   PASSWORD_MAX_LENGTH,
@@ -24,13 +26,143 @@ import { Footer } from '@/components/Footer';
 
 function ResetPasswordContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [hasValidSession, setHasValidSession] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const supabase = createClient();
+
+    const verifyRecoverySession = async () => {
+      try {
+        const urlError = searchParams.get('error');
+        const urlErrorDesc = searchParams.get('error_description');
+        const code = searchParams.get('code');
+        const tokenHash = searchParams.get('token_hash');
+        const type = searchParams.get('type');
+
+        if (urlError) {
+          if (active) {
+            setHasValidSession(false);
+            setError(
+              urlErrorDesc ||
+                'This password reset link is invalid or has expired. Please request a new one.'
+            );
+            setCheckingSession(false);
+          }
+          return;
+        }
+
+        // Handle hash error parameters if Supabase redirected with #error=...
+        if (typeof window !== 'undefined' && window.location.hash) {
+          const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+          const hashError = hashParams.get('error_description') || hashParams.get('error');
+          if (hashError) {
+            if (active) {
+              setHasValidSession(false);
+              setError(hashError);
+              setCheckingSession(false);
+            }
+            return;
+          }
+
+          // Handle implicit flow tokens in hash (#access_token=...&refresh_token=...)
+          const accessToken = hashParams.get('access_token');
+          const refreshToken = hashParams.get('refresh_token');
+          if (accessToken && refreshToken) {
+            await supabase.auth.setSession({
+              access_token: accessToken,
+              refresh_token: refreshToken,
+            });
+          }
+        }
+
+        // Handle direct PKCE ?code=... landing if user bypassed /auth/callback
+        if (code) {
+          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
+          if (exchangeError) {
+            if (active) {
+              setHasValidSession(false);
+              setError(
+                exchangeError.message ||
+                  'This password reset link has expired or was opened in a different browser. Please request a new one.'
+              );
+              setCheckingSession(false);
+            }
+            return;
+          }
+        } else if (tokenHash && type === 'recovery') {
+          const { error: otpError } = await supabase.auth.verifyOtp({
+            token_hash: tokenHash,
+            type: 'recovery',
+          });
+          if (otpError) {
+            if (active) {
+              setHasValidSession(false);
+              setError(
+                otpError.message ||
+                  'This password reset link is invalid or has expired. Please request a new one.'
+              );
+              setCheckingSession(false);
+            }
+            return;
+          }
+        }
+
+        const { data } = await supabase.auth.getUser();
+        let authenticated = Boolean(data?.user);
+
+        if (!authenticated) {
+          const serverSession = await getAuthSessionAction();
+          authenticated = Boolean(serverSession.user && !serverSession.isDemoAdmin);
+        }
+
+        if (active) {
+          if (authenticated) {
+            setHasValidSession(true);
+            setError(null);
+          } else {
+            setHasValidSession(false);
+            setError(
+              'Your password reset link is missing, expired, or was opened in a different browser. Please request a fresh link.'
+            );
+          }
+          setCheckingSession(false);
+        }
+      } catch {
+        if (active) {
+          setHasValidSession(false);
+          setError('Could not verify your reset link. Please request a new one.');
+          setCheckingSession(false);
+        }
+      }
+    };
+
+    verifyRecoverySession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (active && (event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN')) {
+        setHasValidSession(true);
+        setError(null);
+        setCheckingSession(false);
+      }
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [searchParams]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,19 +181,29 @@ function ResetPasswordContent() {
 
     setLoading(true);
     try {
-      const supabase = createClient();
-      const { error: resetError } = await supabase.auth.updateUser({
-        password,
-      });
-
-      if (resetError) {
-        setError(resetError.message || 'Unable to update password. Please request a new reset link.');
-        return;
+      // Try server action first (uses SSR recovery cookies set by /auth/callback)
+      const serverResult = await updateAccountAction({ password });
+      if (!serverResult.success) {
+        // Fallback to browser client session if recovery happened via URL hash
+        const supabase = createClient();
+        const { error: resetError } = await supabase.auth.updateUser({
+          password,
+        });
+        if (resetError) {
+          setError(
+            resetError.message ||
+              serverResult.error ||
+              'Unable to update password. Please request a new reset link.'
+          );
+          return;
+        }
       }
 
+      window.dispatchEvent(new Event('zakia_auth_updated'));
       setSuccess(true);
       setTimeout(() => {
-        router.push('/login');
+        router.push('/profile');
+        router.refresh();
       }, 1500);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Unable to update password.');
@@ -86,7 +228,12 @@ function ResetPasswordContent() {
       </div>
 
       <div className="bg-[#f9f9fa] border border-zinc-200/80 rounded-2xl p-6 sm:p-8 shadow-xs">
-        {success ? (
+        {checkingSession ? (
+          <div className="py-10 flex flex-col items-center justify-center gap-3 text-center">
+            <Loader2 className="w-6 h-6 animate-spin text-zinc-600" />
+            <p className="text-xs text-zinc-500">Verifying your password reset link...</p>
+          </div>
+        ) : success ? (
           <div className="text-center space-y-5 py-2">
             <div className="w-11 h-11 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-5 h-5" />
@@ -96,15 +243,34 @@ function ResetPasswordContent() {
                 Password updated successfully
               </h2>
               <p className="text-xs text-zinc-500 leading-relaxed">
-                Your new password is active. Redirecting you to sign in...
+                Your new password is active. Redirecting you to your account...
               </p>
             </div>
             <Link
-              href="/account"
+              href="/profile"
               className="w-full py-3 bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-medium uppercase tracking-wider rounded-lg transition-colors inline-flex items-center justify-center gap-2"
             >
-              <span>Go to Account</span>
+              <span>Go to Profile</span>
               <ArrowRight className="w-4 h-4" />
+            </Link>
+          </div>
+        ) : !hasValidSession ? (
+          <div className="text-center space-y-5 py-2">
+            <div className="w-11 h-11 rounded-full bg-red-50 border border-red-200 text-red-600 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-5 h-5" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-sm font-semibold text-zinc-900">Reset link expired or invalid</h2>
+              <p className="text-xs text-zinc-500 leading-relaxed">
+                {error || 'Please request a new password reset link and open it in the same browser.'}
+              </p>
+            </div>
+            <Link
+              href="/forgot-password"
+              className="w-full py-3 bg-zinc-950 hover:bg-zinc-800 text-white text-xs font-medium uppercase tracking-wider rounded-lg transition-colors inline-flex items-center justify-center gap-2"
+            >
+              <Mail className="w-4 h-4" />
+              <span>Request New Reset Link</span>
             </Link>
           </div>
         ) : (
