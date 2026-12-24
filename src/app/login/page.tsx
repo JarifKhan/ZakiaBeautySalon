@@ -1,218 +1,489 @@
 'use client';
 
-import { Suspense, useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { ShieldCheck, ArrowLeft, Loader2, Sparkles, AlertCircle, KeyRound } from 'lucide-react';
-import { createClient } from '@/lib/supabase/client';
-import { loginDemoAdmin } from '@/actions/auth';
+import {
+  Mail,
+  Lock,
+  User,
+  ArrowRight,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Sparkles,
+} from 'lucide-react';
+import { loginDemoAdmin, signInAction, signUpAction } from '@/actions/auth';
+import { useAuth } from '@/hooks/useAuth';
 import { Header } from '@/components/Header';
 import { Footer } from '@/components/Footer';
+import {
+  evaluatePassword,
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+} from '@/lib/utils/password';
+import { PasswordChecklist } from '@/components/PasswordChecklist';
 
-function LoginForm() {
+function LoginFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirectTo = searchParams.get('redirectTo') || '/admin';
+  const redirectTo = searchParams.get('redirectTo') || '/';
+  const initialTab = searchParams.get('tab') === 'signup' ? 'signup' : 'signin';
+  const { isAdmin, isAuthenticated, user, signOut, refresh } = useAuth();
 
-  const [email, setEmail] = useState('admin@zelda.com');
-  const [password, setPassword] = useState('admin123');
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [fullName, setFullName] = useState('');
+  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>(initialTab);
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  const supabase = createClient();
+  const [error, setError] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const handleQuickDemoLogin = async () => {
     setLoading(true);
-    setErrorMsg(null);
+    setError(null);
+    setSuccessMessage(null);
     try {
       await loginDemoAdmin();
-      router.push(redirectTo);
+      await refresh();
+      window.dispatchEvent(new Event('zakia_auth_updated'));
+      setSuccessMessage('Signed in as Store Admin! Redirecting...');
+      const target = redirectTo.startsWith('/admin') ? redirectTo : '/admin';
+      router.push(target);
       router.refresh();
     } catch {
-      setErrorMsg('Failed to initialize demo session');
+      setError('Failed to initialize admin session.');
     } finally {
       setLoading(false);
     }
   };
 
-  const handleAuth = async (e: React.FormEvent) => {
+  const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError(null);
+    setSuccessMessage(null);
     setLoading(true);
-    setErrorMsg(null);
 
-    // Check for demo admin credentials first
-    if (!isSignUp && email.trim().toLowerCase() === 'admin@zelda.com' && (password === 'admin123' || password === 'admin')) {
-      await loginDemoAdmin();
-      router.push(redirectTo);
-      router.refresh();
+    try {
+      const result = await signInAction({
+        email: email.trim(),
+        password,
+      });
+
+      if (!result.success) {
+        setError(result.error || 'Invalid email or password.');
+        return;
+      }
+
+      await refresh();
+      window.dispatchEvent(new Event('zakia_auth_updated'));
+      setSuccessMessage(result.message || 'Signed in successfully! Redirecting...');
+      const target =
+        result.isAdmin && redirectTo === '/' ? '/admin' : redirectTo || '/';
+      setTimeout(() => {
+        router.push(target);
+        router.refresh();
+      }, 500);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Sign in failed';
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSignUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMessage(null);
+
+    const evaluation = evaluatePassword(password);
+    if (!evaluation.isValid) {
+      setError(evaluation.errorMessage || 'Please choose a stronger password.');
       return;
     }
 
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+
+    setLoading(true);
     try {
-      if (isSignUp) {
-        const { error } = await supabase.auth.signUp({
-          email,
-          password,
-          options: {
-            data: {
-              full_name: fullName,
-              role: 'customer',
-            },
-          },
-        });
-        if (error) throw error;
-        router.push(redirectTo);
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) {
-          // If Supabase connection fails, check if user intended demo admin
-          if (email.trim().toLowerCase() === 'admin@zelda.com') {
-            await loginDemoAdmin();
-            router.push(redirectTo);
-            router.refresh();
-            return;
-          }
-          throw error;
-        }
-        router.push(redirectTo);
+      const result = await signUpAction({
+        fullName: name.trim() || 'Zakia Member',
+        email: email.trim(),
+        password,
+      });
+
+      if (!result.success) {
+        setError(result.error || 'Could not create account.');
+        return;
       }
+
+      if (!result.requiresEmailConfirmation) {
+        await refresh();
+        window.dispatchEvent(new Event('zakia_auth_updated'));
+        setSuccessMessage(result.message || 'Account created and signed in! Redirecting...');
+        setTimeout(() => {
+          router.push(redirectTo && redirectTo !== '/' ? redirectTo : '/profile');
+          router.refresh();
+        }, 600);
+        return;
+      }
+
+      setSuccessMessage(
+        result.message ||
+          'Account created! Check your email for a confirmation link to activate your account, then sign in.'
+      );
+      setPassword('');
+      setConfirmPassword('');
+      setActiveTab('signin');
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Authentication failed';
-      if (msg.includes('fetch') || msg.includes('Failed to fetch')) {
-        setErrorMsg('Supabase local backend is offline. Use demo admin credentials: admin@zelda.com / admin123');
-      } else {
-        setErrorMsg(msg);
-      }
+      const msg = err instanceof Error ? err.message : 'Sign up failed';
+      setError(msg);
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="bg-white text-theme-ink rounded-3xl border border-neutral-200/80 p-8 sm:p-10 shadow-xs max-w-md w-full mx-auto space-y-6">
-      <div className="text-center">
-        <div className="inline-flex p-3 bg-neutral-100 rounded-2xl mb-3 text-neutral-900">
-          <ShieldCheck className="w-6 h-6 text-theme-primary" />
-        </div>
-        <h1 className="text-2xl font-sans font-black text-theme-ink">
-          {isSignUp ? 'Create an Account' : 'Welcome Back'}
-        </h1>
-        <p className="text-xs text-neutral-500 mt-1">
-          {isSignUp
-            ? 'Sign up to track orders and receive off-price drop alerts'
-            : 'Sign in to access your profile or admin dashboard'}
+    <div className="max-w-md mx-auto px-4 py-12 sm:py-16 w-full">
+      {/* Title */}
+      <div className="text-center mb-8">
+        <Link
+          href="/"
+          className="text-2xl sm:text-3xl font-black tracking-tight text-theme-ink uppercase hover:opacity-85 transition-opacity"
+        >
+          ZAKIA BEAUTY SALON
+        </Link>
+        <p className="text-xs text-zinc-500 mt-2 font-normal">
+          Access your orders, saved addresses, and studio preferences.
         </p>
       </div>
 
-      {/* Demo Admin Quick Access Card */}
-      {!isSignUp && (
-        <div className="bg-amber-50/80 border border-amber-200/90 rounded-2xl p-4 text-xs space-y-2.5">
-          <div className="flex items-center justify-between text-amber-950">
-            <div className="flex items-center gap-1.5 font-bold">
-              <KeyRound className="w-4 h-4 text-amber-700" />
-              <span>Admin Credentials</span>
-            </div>
-            <span className="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full uppercase tracking-wider">
-              Ready
-            </span>
+      {/* Already signed-in quick card */}
+      {isAuthenticated && (
+        <div className="mb-5 p-4 bg-white border border-zinc-200/90 rounded-2xl shadow-xs flex items-center justify-between gap-3 text-xs">
+          <div className="min-w-0">
+            <p className="text-[11px] text-zinc-400">Currently signed in as</p>
+            <p className="font-semibold text-zinc-900 truncate">{user?.email}</p>
           </div>
-
-          <div className="bg-white/80 rounded-xl p-2.5 border border-amber-200/60 font-mono text-[11px] space-y-1 text-neutral-800">
-            <div><span className="text-neutral-500 font-sans">Email: </span><strong className="text-theme-ink">admin@zelda.com</strong></div>
-            <div><span className="text-neutral-500 font-sans">Password: </span><strong className="text-theme-ink">admin123</strong></div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/profile"
+              className="px-3 py-1.5 rounded-lg bg-zinc-950 text-white font-medium hover:bg-zinc-800 transition-colors"
+            >
+              Profile
+            </Link>
+            <button
+              type="button"
+              onClick={() => signOut({ redirectTo: '/login' })}
+              className="px-3 py-1.5 rounded-lg border border-zinc-200 text-red-600 font-medium hover:bg-red-50 transition-colors cursor-pointer"
+            >
+              Sign Out
+            </button>
           </div>
+        </div>
+      )}
 
+      <div className="bg-[#f9f9fa] border border-zinc-200/80 rounded-2xl p-6 sm:p-8 shadow-xs">
+        {/* Tab Toggle */}
+        <div className="grid grid-cols-2 p-1 bg-zinc-200/70 rounded-xl mb-6">
           <button
             type="button"
-            onClick={handleQuickDemoLogin}
-            disabled={loading}
-            className="w-full bg-theme-primary hover:bg-theme-primary-hover disabled:bg-neutral-300 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
+            onClick={() => {
+              setActiveTab('signin');
+              setError(null);
+              setShowPassword(false);
+              setShowConfirmPassword(false);
+            }}
+            className={`py-2 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+              activeTab === 'signin'
+                ? 'bg-white text-zinc-950 shadow-xs'
+                : 'text-zinc-600 hover:text-zinc-950'
+            }`}
           >
-            {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-            <span>One-Click Sign In as Admin</span>
+            Sign In
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('signup');
+              setError(null);
+              setShowPassword(false);
+              setShowConfirmPassword(false);
+            }}
+            className={`py-2 text-xs font-medium rounded-lg transition-all cursor-pointer ${
+              activeTab === 'signup'
+                ? 'bg-white text-zinc-950 shadow-xs'
+                : 'text-zinc-600 hover:text-zinc-950'
+            }`}
+          >
+            Create Account
           </button>
         </div>
-      )}
 
-      {errorMsg && (
-        <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-800 rounded-xl text-xs flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 text-theme-primary shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
-        </div>
-      )}
-
-      <form onSubmit={handleAuth} className="space-y-4">
-        {isSignUp && (
-          <div>
-            <label className="text-xs font-bold text-neutral-700 block mb-1">Full Name</label>
-            <input
-              type="text"
-              required
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              placeholder="Jane Doe"
-              className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:outline-hidden focus:border-theme-ink bg-neutral-50/50 text-theme-ink"
-            />
+        {/* Error Alert */}
+        {error && (
+          <div className="mb-5 p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{error}</span>
           </div>
         )}
 
-        <div>
-          <label className="text-xs font-bold text-neutral-700 block mb-1">Email Address</label>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="admin@zelda.com"
-            className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:outline-hidden focus:border-theme-ink bg-neutral-50/50 text-theme-ink"
-          />
-        </div>
+        {/* Success Alert */}
+        {successMessage && (
+          <div className="mb-5 p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 flex items-start gap-2.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{successMessage}</span>
+          </div>
+        )}
 
-        <div>
-          <label className="text-xs font-bold text-neutral-700 block mb-1">Password</label>
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            className="w-full text-sm px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:outline-hidden focus:border-theme-ink bg-neutral-50/50 text-theme-ink"
-          />
-        </div>
+        {activeTab === 'signin' ? (
+          <form onSubmit={handleSignIn} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full text-xs pl-9 pr-3.5 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                />
+              </div>
+            </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          className="w-full bg-theme-primary hover:bg-theme-primary-hover disabled:bg-neutral-300 text-white font-bold py-3.5 px-6 rounded-xl text-sm flex items-center justify-center gap-2 shadow-md transition-all cursor-pointer"
-        >
-          {loading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              <span>Verifying credentials...</span>
-            </>
-          ) : (
-            <span>{isSignUp ? 'Create Account' : 'Sign In'}</span>
-          )}
-        </button>
-      </form>
+            <div>
+              <div className="flex justify-between items-center mb-1.5">
+                <label className="text-xs font-medium text-zinc-700">Password</label>
+                <Link
+                  href="/forgot-password"
+                  className="text-[11px] font-medium text-zinc-500 hover:text-zinc-950 transition-colors underline-offset-4 hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••••••"
+                  className="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-2.5 p-0.5 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
 
-      <div className="pt-2 border-t border-neutral-100 text-center">
-        <button
-          onClick={() => {
-            setIsSignUp(!isSignUp);
-            setErrorMsg(null);
-          }}
-          className="text-xs text-neutral-600 hover:text-theme-primary font-semibold transition-colors"
-        >
-          {isSignUp
-            ? 'Already have an account? Sign In'
-            : "Don't have an account yet? Sign Up"}
-        </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 bg-zinc-950 hover:bg-zinc-800 disabled:bg-zinc-400 text-white text-xs font-medium uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer mt-2"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  <span>Sign In</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+
+            {/* Demo Admin Quick Access */}
+            <div className="mt-5 pt-5 border-t border-zinc-200/80">
+              <div className="bg-amber-50/80 border border-amber-200/90 rounded-xl p-3.5 text-xs space-y-2.5">
+                <div className="flex items-center justify-between text-amber-950">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-700" />
+                    <span>Store Admin Quick Access</span>
+                  </div>
+                  <span className="text-[10px] font-bold bg-amber-200 text-amber-900 px-2 py-0.5 rounded-full uppercase tracking-wider">
+                    Demo
+                  </span>
+                </div>
+
+                <div className="bg-white/80 rounded-lg p-2 border border-amber-200/60 font-mono text-[11px] space-y-0.5 text-neutral-800">
+                  <div>
+                    <span className="text-neutral-500 font-sans">Email: </span>
+                    <strong>admin@zelda.com</strong>
+                  </div>
+                  <div>
+                    <span className="text-neutral-500 font-sans">Password: </span>
+                    <strong>admin123</strong>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleQuickDemoLogin}
+                  disabled={loading}
+                  className="w-full bg-theme-primary hover:bg-theme-primary-hover disabled:bg-neutral-300 text-white font-semibold py-2 px-3 rounded-lg text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  {loading ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Sparkles className="w-3.5 h-3.5" />
+                  )}
+                  <span>One-Click Sign In as Admin</span>
+                </button>
+              </div>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={handleSignUp} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Full Name
+              </label>
+              <div className="relative">
+                <User className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
+                <input
+                  type="text"
+                  required
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Jane Doe"
+                  className="w-full text-xs pl-9 pr-3.5 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Email Address
+              </label>
+              <div className="relative">
+                <Mail className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
+                <input
+                  type="email"
+                  required
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="w-full text-xs pl-9 pr-3.5 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={PASSWORD_MIN_LENGTH}
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  autoComplete="new-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Min 8 chars, upper, lower, number & symbol"
+                  className="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-2.5 p-0.5 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <PasswordChecklist password={password} />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-700 mb-1.5">
+                Confirm Password
+              </label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-zinc-400 absolute left-3 top-3" />
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  required
+                  minLength={PASSWORD_MIN_LENGTH}
+                  maxLength={PASSWORD_MAX_LENGTH}
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Re-enter password"
+                  className="w-full text-xs pl-9 pr-10 py-2.5 rounded-lg border border-zinc-300 bg-white text-zinc-900 focus:outline-none focus:border-zinc-900 transition-colors"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
+                  aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'}
+                  className="absolute right-3 top-2.5 p-0.5 text-zinc-400 hover:text-zinc-700 cursor-pointer"
+                >
+                  {showConfirmPassword ? (
+                    <EyeOff className="w-4 h-4" />
+                  ) : (
+                    <Eye className="w-4 h-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading}
+              className="w-full py-3 bg-zinc-950 hover:bg-zinc-800 disabled:bg-zinc-400 text-white text-xs font-medium uppercase tracking-wider rounded-lg transition-colors flex items-center justify-center gap-2 cursor-pointer mt-2"
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <>
+                  <span>Create Account</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+        )}
+
+        {/* Admin Portal shortcut if signed in as admin */}
+        {isAdmin && (
+          <div className="mt-6 p-3 bg-zinc-900 text-white rounded-xl flex items-center justify-between text-xs">
+            <span className="flex items-center gap-2 text-zinc-300">
+              <ShieldCheck className="w-4 h-4 text-emerald-400" />
+              <span>Admin account active</span>
+            </span>
+            <Link
+              href="/admin"
+              className="font-semibold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 transition-colors"
+            >
+              <span>Admin Portal</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -220,12 +491,12 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen flex flex-col bg-neutral-50/50">
+    <div className="min-h-screen flex flex-col bg-white">
       <Header />
 
-      <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 w-full flex flex-col items-center justify-center">
-        <Suspense fallback={<div className="text-sm text-neutral-400">Loading auth...</div>}>
-          <LoginForm />
+      <main className="flex-1 flex flex-col items-center justify-center">
+        <Suspense fallback={<div className="text-sm text-neutral-400 py-20">Loading auth...</div>}>
+          <LoginFormContent />
         </Suspense>
       </main>
 

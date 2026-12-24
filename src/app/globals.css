@@ -1,84 +1,44 @@
-/* ==============================================================================
-   HELVETICA NEUE WEB FONT DEFINITIONS (SOLID GLYPHS ONLY)
-   Note: Explicitly mapped to solid woff files to prevent cdnfonts' 
-   helvetica-75-bold-outline font from loading on font-bold / weight 700.
-   ============================================================================== */
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: normal;
-  font-weight: 400;
-  font-display: swap;
-  src: local('Helvetica Neue'), local('HelveticaNeue'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeue-Roman.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: italic;
-  font-weight: 400;
-  font-display: swap;
-  src: local('Helvetica Neue Italic'), local('HelveticaNeue-Italic'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeueItalic.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: normal;
-  font-weight: 500;
-  font-display: swap;
-  src: local('Helvetica Neue Medium'), local('HelveticaNeue-Medium'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeueMedium.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: normal;
-  font-weight: 600;
-  font-display: swap;
-  src: local('Helvetica Neue Bold'), local('HelveticaNeue-Bold'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeueBold.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: normal;
-  font-weight: 700;
-  font-display: swap;
-  src: local('Helvetica Neue Bold'), local('HelveticaNeue-Bold'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeueBold.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: italic;
-  font-weight: 700;
-  font-display: swap;
-  src: local('Helvetica Neue Bold Italic'), local('HelveticaNeue-BoldItalic'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeueBoldItalic.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: normal;
-  font-weight: 800;
-  font-display: swap;
-  src: local('Helvetica Neue Black'), local('HelveticaNeue-Black'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeue-Black.woff') format('woff');
-}
-
-@font-face {
-  font-family: 'Helvetica Neue';
-  font-style: normal;
-  font-weight: 900;
-  font-display: swap;
-  src: local('Helvetica Neue Black'), local('HelveticaNeue-Black'), url('https://fonts.cdnfonts.com/s/14188/HelveticaNeue-Black.woff') format('woff');
-}
-
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-barlow-condensed), 'Barlow Condensed', Arial, sans-serif;
+  --font-serif: var(--font-barlow-condensed), 'Barlow Condensed', Arial, sans-serif;
+  --font-mono: var(--font-barlow-condensed), 'Barlow Condensed', Arial, sans-serif;
+}
+
 @theme {
-  --font-sans: 'Helvetica Neue', Helvetica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
-  --font-serif: 'Helvetica Neue', Helvetica, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
+  /* Upscaled typography tokens tailored for Barlow Condensed's narrower proportions */
+  --text-xs: 0.9375rem;
+  --text-xs--line-height: 1.35;
+  --text-sm: 1.0625rem;
+  --text-sm--line-height: 1.4;
+  --text-base: 1.1875rem;
+  --text-base--line-height: 1.45;
+  --text-lg: 1.3125rem;
+  --text-lg--line-height: 1.35;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.3;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 1.2;
+  --text-3xl: 2.125rem;
+  --text-3xl--line-height: 1.15;
+  --text-4xl: 2.625rem;
+  --text-4xl--line-height: 1.1;
+  --text-5xl: 3.375rem;
+  --text-5xl--line-height: 1.05;
+  --text-6xl: 4.25rem;
+  --text-6xl--line-height: 1;
 
   --color-theme-canvas: #FAFAFA;
   --color-theme-ink: #222222;
-  --color-theme-primary: #CC5A49;
-  --color-theme-primary-hover: #B59A8D;
+  --color-theme-primary: #E31837;
+  --color-theme-primary-hover: #C4122F;
   --color-theme-secondary: #9CAEA9;
+
+  /* Burlington-inspired Off-Price Retail Brand Tokens */
+  --color-brand-red-500: #E31837;
+  --color-brand-red-600: #C4122F;
+  --color-brand-blue-600: #0055A5;
 
   /* Harmonize Tailwind default neutral & rose palettes with Warm Minimalist colors */
   --color-neutral-950: #222222;
@@ -96,7 +56,6 @@
 :root {
   --background: #FAFAFA;
   --foreground: #222222;
-  --font-helvetica: "Helvetica Neue", Helvetica, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
 
   color: #222222;
   color-scheme: light;
@@ -106,12 +65,16 @@ html {
   color-scheme: light;
   background-color: #FAFAFA;
   color: #222222;
+  font-family: var(--font-barlow-condensed), 'Barlow Condensed', Arial, sans-serif;
 }
 
 body {
   background-color: #FAFAFA;
   color: #222222;
-  font-family: var(--font-helvetica);
+  font-family: var(--font-barlow-condensed), 'Barlow Condensed', Arial, sans-serif;
+  font-size: 1.125rem;
+  line-height: 1.45;
+  letter-spacing: 0.015em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color-scheme: light;
@@ -123,27 +86,36 @@ body {
    and prevents inheriting white text from dark parent sections.
    ============================================================================== */
 
-.bg-white,
-[class*="bg-white"],
-.bg-theme-canvas,
-.bg-neutral-50 {
-  color: var(--color-theme-ink, #222222);
+@layer base {
+  :where(.bg-white, .bg-theme-canvas, .bg-neutral-50) {
+    color: var(--color-theme-ink, #222222);
+  }
 }
 
 /* Force form inputs to always render solid dark text */
-input, select, textarea {
+input:not(.dark-input), select:not(.dark-input), textarea:not(.dark-input) {
   color: var(--color-theme-ink, #222222) !important;
   -webkit-text-fill-color: var(--color-theme-ink, #222222) !important;
 }
 
-input::placeholder, textarea::placeholder {
+input:not(.dark-input)::placeholder, textarea:not(.dark-input)::placeholder {
   color: #888888 !important;
   -webkit-text-fill-color: #888888 !important;
 }
 
-/* Universal text-fill and anti-stroke reset */
+input.dark-input {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+}
+
+input.dark-input::placeholder {
+  color: #a1a1aa !important;
+  -webkit-text-fill-color: #a1a1aa !important;
+}
+
+/* Universal font family and anti-stroke reset */
 *, ::before, ::after {
-  font-family: var(--font-helvetica);
+  font-family: var(--font-barlow-condensed), 'Barlow Condensed', Arial, sans-serif;
   -webkit-text-stroke-width: 0px !important;
   -webkit-text-stroke: 0px transparent !important;
 }
@@ -151,4 +123,13 @@ input::placeholder, textarea::placeholder {
 :where(h1, h2, h3, h4, h5, h6, button, p, span, a, label, dt, dd) {
   -webkit-text-stroke-width: 0px !important;
   -webkit-text-stroke: 0px transparent !important;
+}
+
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
 }

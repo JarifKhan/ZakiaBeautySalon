@@ -44,3 +44,5 @@ next-env.d.ts
 .agents/
 skills-lock.json
 notes.txt
+data.txt
+/src/lib/data/local-users.json

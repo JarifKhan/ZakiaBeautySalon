@@ -16,7 +16,6 @@ import {
 import { StoreSettings, DEFAULT_SETTINGS } from '@/types/settings';
 import { updateStoreSettingsAction } from '@/actions/admin-settings';
 import { formatCurrency } from '@/lib/utils';
-import { useCartStore } from '@/lib/store/cart';
 
 interface ShippingSettingsControlProps {
   initialSettings: StoreSettings;
@@ -36,8 +35,6 @@ export function ShippingSettingsControl({ initialSettings }: ShippingSettingsCon
 
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
-
-  const { setShippingSettings } = useCartStore();
 
   const presets = [35, 50, 75, 100, 150];
 
@@ -98,12 +95,9 @@ export function ShippingSettingsControl({ initialSettings }: ShippingSettingsCon
       setStandardFeeInput(result.settings.standardShippingFee.toString());
       setIsEnabled(result.settings.isFreeShippingEnabled);
 
-      // Synchronize in-memory cart store immediately
-      setShippingSettings(result.settings);
-
       setFeedback({
         type: 'success',
-        message: `Free shipping threshold updated to ${formatCurrency(result.settings.freeShippingThreshold)}! Storefront announcement and checkout rates updated.`,
+        message: `Shipping threshold updated to ${formatCurrency(result.settings.freeShippingThreshold)}! Storefront announcement updated.`,
       });
 
       setTimeout(() => {
@@ -264,7 +258,7 @@ export function ShippingSettingsControl({ initialSettings }: ShippingSettingsCon
                   Free Shipping Promotion Status
                 </span>
                 <p className="text-xs text-neutral-500 mt-0.5">
-                  When enabled, storefront banners and cart progress bar actively guide customers to unlock free shipping.
+                  When enabled, storefront announcement banners actively highlight the free shipping promotion threshold.
                 </p>
               </div>
 
@@ -311,47 +305,20 @@ export function ShippingSettingsControl({ initialSettings }: ShippingSettingsCon
                 </div>
               </div>
 
-              {/* 2. Cart Drawer Progress Preview */}
+              {/* 2. Delivery Rate Summary */}
               <div className="space-y-1.5">
                 <span className="text-[11px] font-bold text-neutral-400 uppercase">
-                  2. Cart Drawer Progress Meter
-                </span>
-                <div className="bg-neutral-800/90 border border-neutral-700/60 p-3.5 rounded-xl space-y-2">
-                  {isEnabled ? (
-                    <>
-                      <div className="flex justify-between text-xs">
-                        <span className="text-neutral-300">Add $15.00 more for</span>
-                        <span className="text-emerald-400 font-bold">FREE SHIPPING</span>
-                      </div>
-                      <div className="w-full bg-neutral-700 rounded-full h-1.5">
-                        <div className="bg-emerald-400 h-1.5 rounded-full w-3/4" />
-                      </div>
-                      <p className="text-[10px] text-neutral-400">
-                        Target goal: {formatCurrency(currentPreviewThreshold)}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-xs text-neutral-400 italic">
-                      Progress meter hidden while promotion is disabled.
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* 3. Checkout Summary Preview */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-bold text-neutral-400 uppercase">
-                  3. Order Review Line Item
+                  2. Standard Delivery Policy Preview
                 </span>
                 <div className="bg-neutral-800/90 border border-neutral-700/60 p-3.5 rounded-xl space-y-2 text-xs">
                   <div className="flex justify-between">
-                    <span className="text-neutral-300">Shipping (&ge; {formatCurrency(currentPreviewThreshold)})</span>
+                    <span className="text-neutral-300">Orders (&ge; {formatCurrency(currentPreviewThreshold)})</span>
                     <span className="text-emerald-400 font-bold">
                       {isEnabled ? 'FREE' : formatCurrency(currentPreviewFee)}
                     </span>
                   </div>
                   <div className="flex justify-between text-neutral-400 text-[11px]">
-                    <span>Shipping (&lt; {formatCurrency(currentPreviewThreshold)})</span>
+                    <span>Standard Rate (&lt; {formatCurrency(currentPreviewThreshold)})</span>
                     <span>{formatCurrency(currentPreviewFee)}</span>
                   </div>
                 </div>
@@ -359,7 +326,7 @@ export function ShippingSettingsControl({ initialSettings }: ShippingSettingsCon
 
               <div className="pt-2 border-t border-neutral-800 flex items-center gap-2 text-[11px] text-neutral-400">
                 <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                <span>Enforced atomically on server checkout</span>
+                <span>Synced live across storefront banners</span>
               </div>
             </div>
           </div>
@@ -375,7 +342,9 @@ export function ShippingSettingsControl({ initialSettings }: ShippingSettingsCon
               </span>
             ) : (
               <span className="text-neutral-400">
-                Last updated: {new Date(settings.updatedAt || Date.now()).toLocaleTimeString()}
+                {settings.updatedAt
+                  ? `Last updated: ${new Date(settings.updatedAt).toLocaleTimeString()}`
+                  : 'Default rates active'}
               </span>
             )}
           </div>

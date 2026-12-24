@@ -72,20 +72,6 @@ export interface Product {
   created_at?: string;
 }
 
-export interface CartItem {
-  productId: string;
-  variantId?: string;
-  title: string;
-  variantName?: string;
-  brand: string;
-  price: number;
-  compareAtPrice?: number | null;
-  image: string;
-  quantity: number;
-  maxStock: number;
-  attributes?: Record<string, unknown>;
-}
-
 export type OrderStatus =
   | 'pending_verification'
   | 'confirmed'

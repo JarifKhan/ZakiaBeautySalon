@@ -32,7 +32,6 @@ export async function updateStoreSettingsAction(
     try {
       revalidatePath('/admin');
       revalidatePath('/');
-      revalidatePath('/checkout');
     } catch {
       // Ignored outside standard Next.js request lifecycle
     }

@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { createAdminClient } from '@/lib/supabase/admin';
+import { createAdminClient, hasValidAdminKey } from '@/lib/supabase/admin';
 import { createClient as createServerClient } from '@/lib/supabase/server';
 import { isSupabaseAvailable } from '@/lib/supabase/health';
 import { getLocalProducts, saveLocalCustomProducts, getCategories } from '@/lib/services/catalog';
@@ -42,13 +42,7 @@ function slugify(text: string): string {
 }
 
 async function getSupabaseClient() {
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  const hasServiceKey =
-    serviceKey &&
-    !serviceKey.includes('placeholder') &&
-    serviceKey.length > 20;
-
-  if (hasServiceKey) {
+  if (hasValidAdminKey()) {
     return createAdminClient();
   }
   return await createServerClient();
