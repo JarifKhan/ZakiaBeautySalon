@@ -2,7 +2,7 @@
 
 import { cookies, headers } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
-import { isSupabaseAvailable } from '@/lib/supabase/health';
+import { getSupabaseHealthDetail, isSupabaseAvailable } from '@/lib/supabase/health';
 import { getOrders, type AdminOrder } from '@/lib/services/orders';
 import { resolveStaffAccessByEmail, PRIMARY_OWNER_EMAIL } from '@/lib/services/staff';
 import {
@@ -86,161 +86,202 @@ export async function loginDemoAdmin() {
   return { success: true };
 }
 
+function formatReadOnlyAuthError(health: { reason?: string }): string {
+  if (health.reason === 'invalid_key') {
+    return 'Supabase API key is invalid (401). Please copy the exact NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY from Supabase → Project Settings → API Keys into your environment variables and redeploy.';
+  }
+  if (health.reason === 'missing_env') {
+    return 'Supabase is not configured. Please add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY in your deployment environment variables.';
+  }
+  return 'Authentication service is temporarily unreachable. Please verify your Supabase URL and API keys.';
+}
+
 export async function signUpAction(input: {
   fullName: string;
   email: string;
   password: string;
 }): Promise<AuthActionResult> {
-  const cleanEmail = input.email.trim().toLowerCase();
-  const cleanName = input.fullName.trim() || 'Zakia Member';
-
-  if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return { success: false, error: 'Please enter a valid email address.' };
-  }
-
-  const evaluation = evaluatePassword(input.password);
-  if (!evaluation.isValid) {
-    return {
-      success: false,
-      error: evaluation.errorMessage || 'Please choose a stronger password.',
-    };
-  }
-
-  // Try live Supabase Auth first when available
   try {
-    const isOnline = await isSupabaseAvailable();
-    if (isOnline) {
-      const supabase = await createClient();
-      const hdrs = await headers();
-      const origin = hdrs.get('origin') || '';
+    const cleanEmail = input.email.trim().toLowerCase();
+    const cleanName = input.fullName.trim() || 'Zakia Member';
 
-      const { data, error: authError } = await supabase.auth.signUp({
-        email: cleanEmail,
-        password: input.password,
-        options: {
-          emailRedirectTo: origin ? `${origin}/profile` : undefined,
-          data: {
-            full_name: cleanName,
-            role: 'customer',
-          },
-        },
-      });
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      return { success: false, error: 'Please enter a valid email address.' };
+    }
 
-      if (authError) {
-        return { success: false, error: authError.message || 'Could not create account.' };
-      }
-
-      if (data?.session) {
-        const cookieStore = await cookies();
-        cookieStore.delete(DEMO_ADMIN_COOKIE);
-        cookieStore.delete(LOCAL_USER_COOKIE);
-        return {
-          success: true,
-          requiresEmailConfirmation: false,
-          message: 'Account created and signed in! Redirecting...',
-        };
-      }
-
+    const evaluation = evaluatePassword(input.password);
+    if (!evaluation.isValid) {
       return {
-        success: true,
-        requiresEmailConfirmation: true,
-        message:
-          'Account created! Check your email for a confirmation link to activate your account, then sign in.',
+        success: false,
+        error: evaluation.errorMessage || 'Please choose a stronger password.',
       };
     }
-  } catch {
-    // Fall back to local account storage when Supabase is unreachable
+
+    const health = await getSupabaseHealthDetail();
+
+    // Try live Supabase Auth first when available
+    if (health.online) {
+      try {
+        const supabase = await createClient();
+        const hdrs = await headers();
+        const origin = hdrs.get('origin') || '';
+
+        const { data, error: authError } = await supabase.auth.signUp({
+          email: cleanEmail,
+          password: input.password,
+          options: {
+            emailRedirectTo: origin ? `${origin}/auth/callback?next=/profile` : undefined,
+            data: {
+              full_name: cleanName,
+              role: 'customer',
+            },
+          },
+        });
+
+        if (authError) {
+          return { success: false, error: authError.message || 'Could not create account.' };
+        }
+
+        if (data?.session) {
+          const cookieStore = await cookies();
+          cookieStore.delete(DEMO_ADMIN_COOKIE);
+          cookieStore.delete(LOCAL_USER_COOKIE);
+          return {
+            success: true,
+            requiresEmailConfirmation: false,
+            message: 'Account created and signed in! Redirecting...',
+          };
+        }
+
+        return {
+          success: true,
+          requiresEmailConfirmation: true,
+          message:
+            'Account created! Check your email for a confirmation link to activate your account, then sign in.',
+        };
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : 'Could not create account right now.',
+        };
+      }
+    }
+
+    // Local / Offline mode fallback (works in local dev; returns clear guidance on read-only serverless hosts)
+    const created = await createLocalUser({
+      email: cleanEmail,
+      password: input.password,
+      fullName: cleanName,
+    });
+
+    if (created.error === 'READONLY_FS') {
+      return { success: false, error: formatReadOnlyAuthError(health) };
+    }
+
+    if (created.error || !created.user) {
+      return { success: false, error: created.error || 'Could not create account.' };
+    }
+
+    await setLocalSessionCookie(created.user.id);
+    const resolved = await resolveStaffAccessByEmail(created.user.email, false);
+
+    return {
+      success: true,
+      requiresEmailConfirmation: false,
+      isAdmin: resolved.isAdmin,
+      message: 'Account created and signed in! Redirecting...',
+    };
+  } catch (err) {
+    console.error('signUpAction error:', err);
+    return {
+      success: false,
+      error: 'Unable to complete sign up right now. Please try again.',
+    };
   }
-
-  // Local / Offline mode fallback
-  const created = await createLocalUser({
-    email: cleanEmail,
-    password: input.password,
-    fullName: cleanName,
-  });
-
-  if (created.error || !created.user) {
-    return { success: false, error: created.error || 'Could not create account.' };
-  }
-
-  await setLocalSessionCookie(created.user.id);
-  const resolved = await resolveStaffAccessByEmail(created.user.email, false);
-
-  return {
-    success: true,
-    requiresEmailConfirmation: false,
-    isAdmin: resolved.isAdmin,
-    message: 'Account created and signed in! Redirecting...',
-  };
 }
 
 export async function signInAction(input: {
   email: string;
   password: string;
 }): Promise<AuthActionResult> {
-  const cleanEmail = input.email.trim().toLowerCase();
-  const password = input.password;
-
-  if (!cleanEmail || !password) {
-    return { success: false, error: 'Please enter both email and password.' };
-  }
-
-  // Built-in Demo Admin shortcut
-  if (
-    (cleanEmail === 'admin@zelda.com' || cleanEmail === 'admin@zakiabeautysalon.com') &&
-    (password === 'admin123' || password === 'admin')
-  ) {
-    await loginDemoAdmin();
-    return { success: true, isAdmin: true, message: 'Signed in successfully! Redirecting...' };
-  }
-
-  // Try live Supabase Auth first when available
   try {
-    const isOnline = await isSupabaseAvailable();
-    if (isOnline) {
-      const supabase = await createClient();
-      const { data, error: authError } = await supabase.auth.signInWithPassword({
-        email: cleanEmail,
-        password,
-      });
+    const cleanEmail = input.email.trim().toLowerCase();
+    const password = input.password;
 
-      if (authError) {
-        return { success: false, error: authError.message || 'Invalid email or password.' };
-      }
-
-      const cookieStore = await cookies();
-      cookieStore.delete(DEMO_ADMIN_COOKIE);
-      cookieStore.delete(LOCAL_USER_COOKIE);
-
-      const resolved = await resolveStaffAccessByEmail(
-        data?.user?.email,
-        data?.user?.user_metadata?.role === 'admin'
-      );
-
-      return {
-        success: true,
-        isAdmin: resolved.isAdmin,
-        message: 'Signed in successfully! Redirecting...',
-      };
+    if (!cleanEmail || !password) {
+      return { success: false, error: 'Please enter both email and password.' };
     }
-  } catch {
-    // Fall back to local account storage when Supabase is unreachable
+
+    // Built-in Demo Admin shortcut
+    if (
+      (cleanEmail === 'admin@zelda.com' || cleanEmail === 'admin@zakiabeautysalon.com') &&
+      (password === 'admin123' || password === 'admin')
+    ) {
+      await loginDemoAdmin();
+      return { success: true, isAdmin: true, message: 'Signed in successfully! Redirecting...' };
+    }
+
+    const health = await getSupabaseHealthDetail();
+
+    // Try live Supabase Auth first when available
+    if (health.online) {
+      try {
+        const supabase = await createClient();
+        const { data, error: authError } = await supabase.auth.signInWithPassword({
+          email: cleanEmail,
+          password,
+        });
+
+        if (authError) {
+          return { success: false, error: authError.message || 'Invalid email or password.' };
+        }
+
+        const cookieStore = await cookies();
+        cookieStore.delete(DEMO_ADMIN_COOKIE);
+        cookieStore.delete(LOCAL_USER_COOKIE);
+
+        const resolved = await resolveStaffAccessByEmail(
+          data?.user?.email,
+          data?.user?.user_metadata?.role === 'admin'
+        );
+
+        return {
+          success: true,
+          isAdmin: resolved.isAdmin,
+          message: 'Signed in successfully! Redirecting...',
+        };
+      } catch (err) {
+        return {
+          success: false,
+          error: err instanceof Error ? err.message : 'Sign in failed.',
+        };
+      }
+    }
+
+    // Local / Offline mode fallback
+    const auth = await authenticateLocalUser(cleanEmail, password);
+    if (auth.error || !auth.user) {
+      if (health.reason === 'invalid_key') {
+        return { success: false, error: formatReadOnlyAuthError(health) };
+      }
+      return { success: false, error: auth.error || 'Invalid email or password.' };
+    }
+
+    await setLocalSessionCookie(auth.user.id);
+    const resolved = await resolveStaffAccessByEmail(auth.user.email, auth.user.role === 'admin');
+
+    return {
+      success: true,
+      isAdmin: resolved.isAdmin,
+      message: 'Signed in successfully! Redirecting...',
+    };
+  } catch (err) {
+    console.error('signInAction error:', err);
+    return {
+      success: false,
+      error: 'Unable to sign in right now. Please try again.',
+    };
   }
-
-  // Local / Offline mode fallback
-  const auth = await authenticateLocalUser(cleanEmail, password);
-  if (auth.error || !auth.user) {
-    return { success: false, error: auth.error || 'Invalid email or password.' };
-  }
-
-  await setLocalSessionCookie(auth.user.id);
-  const resolved = await resolveStaffAccessByEmail(auth.user.email, auth.user.role === 'admin');
-
-  return {
-    success: true,
-    isAdmin: resolved.isAdmin,
-    message: 'Signed in successfully! Redirecting...',
-  };
 }
 
 export async function updateAccountAction(input: {
@@ -314,6 +355,10 @@ export async function updateAccountAction(input: {
   }
 
   const updated = await updateLocalUser(localUserId, input);
+  if (updated.error === 'READONLY_FS') {
+    const health = await getSupabaseHealthDetail();
+    return { success: false, error: formatReadOnlyAuthError(health) };
+  }
   if (updated.error) {
     return { success: false, error: updated.error };
   }

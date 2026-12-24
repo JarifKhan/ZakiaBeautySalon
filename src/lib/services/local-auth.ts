@@ -94,9 +94,15 @@ async function readLocalUsers(): Promise<LocalUserRecord[]> {
   }
 }
 
-async function writeLocalUsers(users: LocalUserRecord[]): Promise<void> {
-  await fs.mkdir(path.dirname(LOCAL_USERS_FILE), { recursive: true });
-  await fs.writeFile(LOCAL_USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
+async function writeLocalUsers(users: LocalUserRecord[]): Promise<{ ok: boolean; readOnly?: boolean }> {
+  try {
+    await fs.mkdir(path.dirname(LOCAL_USERS_FILE), { recursive: true });
+    await fs.writeFile(LOCAL_USERS_FILE, JSON.stringify(users, null, 2), 'utf8');
+    return { ok: true };
+  } catch (err: unknown) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    return { ok: false, readOnly: code === 'EROFS' || code === 'EACCES' || code === 'EPERM' };
+  }
 }
 
 export async function getLocalUserById(id: string): Promise<LocalUserRecord | null> {
@@ -138,7 +144,14 @@ export async function createLocalUser(input: {
   };
 
   users.push(record);
-  await writeLocalUsers(users);
+  const writeRes = await writeLocalUsers(users);
+  if (!writeRes.ok) {
+    return {
+      error: writeRes.readOnly
+        ? 'READONLY_FS'
+        : 'Unable to save account locally right now.',
+    };
+  }
   return { user: record };
 }
 
@@ -199,6 +212,13 @@ export async function updateLocalUser(
 
   current.updated_at = new Date().toISOString();
   users[idx] = current;
-  await writeLocalUsers(users);
+  const writeRes = await writeLocalUsers(users);
+  if (!writeRes.ok) {
+    return {
+      error: writeRes.readOnly
+        ? 'READONLY_FS'
+        : 'Unable to update account locally right now.',
+    };
+  }
   return { user: current };
 }
