@@ -346,12 +346,6 @@ export function SearchBar({
               </button>
             )}
 
-            {!query && !isOpen && (
-              <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-semibold text-gray-500 bg-white border border-gray-300 rounded mr-1">
-                /
-              </kbd>
-            )}
-
             <button
               type="submit"
               aria-label="Submit search"
